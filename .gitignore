@@ -1,0 +1,29 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.log
+
+# Virtual environments
+venv/
+.venv/
+
+# Python tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local pipeline artifacts
+data/
+parsed_papers/
+evaluation_results/
+chunk_index_sample.json
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS/editor noise
+.DS_Store
+.vscode/
+.idea/

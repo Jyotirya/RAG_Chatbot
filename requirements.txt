@@ -1,0 +1,18 @@
+# Core
+openai>=1.40.0
+python-dotenv>=1.0.1
+
+# LlamaIndex stack
+llama-index>=0.12.0
+llama-index-readers-file>=0.3.0
+llama-index-vector-stores-chroma>=0.3.0
+llama-index-retrievers-bm25>=0.3.0
+llama-index-embeddings-huggingface>=0.4.0
+
+# Supporting libs
+chromadb>=0.5.0
+sentence-transformers>=3.0.0
+numpy>=1.24.0
+
+# Tokenizer (used in chunker)
+tiktoken>=0.7.0
