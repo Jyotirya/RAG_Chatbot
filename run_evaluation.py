@@ -41,6 +41,21 @@ def main() -> None:
         default=400,
         help="Chunk size for flat chunking strategy",
     )
+    parser.add_argument(
+        "--reuse-index",
+        action="store_true",
+        help="Load existing persisted index if available (faster startup).",
+    )
+    parser.add_argument(
+        "--disable-answer-generation",
+        action="store_true",
+        help="Run retrieval-focused evaluation only (no Chain-of-Note LLM calls).",
+    )
+    parser.add_argument(
+        "--skip-self-verification",
+        action="store_true",
+        help="Keep answer generation but skip verification stage to reduce LLM calls.",
+    )
     args = parser.parse_args()
 
     root = Path(__file__).parent
@@ -56,7 +71,10 @@ def main() -> None:
         chunking_strategy=args.chunking_strategy,
     )
     manager.flat_chunking.chunk_size = max(50, int(args.flat_chunk_size))
-    index = manager.build_index(docs)
+    if args.reuse_index and manager.has_existing_index():
+        index = manager.load_index()
+    else:
+        index = manager.build_index(docs)
 
     pipeline_factory = make_llama_pipeline_factory(index=index)
 
@@ -75,8 +93,8 @@ def main() -> None:
                 "neighbor_window": 2 if args.chunking_strategy == "parent_child" else 0,
                 "translated_queries": 4,
                 "per_query_top_k": 4,
-                "enable_answer_generation": True,
-                "skip_self_verification": False,
+                "enable_answer_generation": not args.disable_answer_generation,
+                "skip_self_verification": bool(args.skip_self_verification),
             },
         ),
         ExperimentConfig(
@@ -87,8 +105,8 @@ def main() -> None:
                 "neighbor_window": 2 if args.chunking_strategy == "parent_child" else 0,
                 "translated_queries": 4,
                 "per_query_top_k": 6,
-                "enable_answer_generation": True,
-                "skip_self_verification": False,
+                "enable_answer_generation": not args.disable_answer_generation,
+                "skip_self_verification": bool(args.skip_self_verification),
             },
         ),
         ExperimentConfig(
@@ -99,8 +117,8 @@ def main() -> None:
                 "neighbor_window": 2 if args.chunking_strategy == "parent_child" else 0,
                 "translated_queries": 5,
                 "per_query_top_k": 5,
-                "enable_answer_generation": True,
-                "skip_self_verification": False,
+                "enable_answer_generation": not args.disable_answer_generation,
+                "skip_self_verification": bool(args.skip_self_verification),
             },
         ),
     ]

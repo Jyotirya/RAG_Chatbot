@@ -76,12 +76,14 @@ class LlamaPipelineRunner:
         retrieved_chunks: List[Dict[str, Any]] = []
         sources: List[str] = []
         context_chunks: List[Dict[str, str]] = []
+        precomputed_notes: List[Dict[str, str]] = []
         for i, n in enumerate(nodes):
             node = getattr(n, "node", None)
             meta = getattr(node, "metadata", {}) if node is not None else {}
             doc_id = str(meta.get("document_id") or meta.get("doc_id") or meta.get("source") or "")
             section_title = str(meta.get("section_title") or meta.get("section") or "chunk")
             text = (node.get_content() if node is not None else "") or ""
+            pre_note = str(meta.get("precomputed_note") or "").strip()
 
             if doc_id:
                 sources.append(doc_id)
@@ -101,6 +103,15 @@ class LlamaPipelineRunner:
                     "text": text,
                 }
             )
+            if pre_note:
+                precomputed_notes.append(
+                    {
+                        "note_id": f"PN{i+1}",
+                        "text": pre_note,
+                        "source_id": doc_id or str(getattr(node, "node_id", f"chunk_{i}")),
+                        "section": section_title,
+                    }
+                )
 
         answer = ""
         evidence_notes: List[str] = []
@@ -109,7 +120,11 @@ class LlamaPipelineRunner:
 
         if self.answer_generator is not None and context_chunks:
             try:
-                result = self.answer_generator.generate(query, context_chunks)
+                result = self.answer_generator.generate(
+                    query,
+                    context_chunks,
+                    precomputed_notes=precomputed_notes,
+                )
                 answer = result.answer
                 evidence_notes = [n.text for n in result.evidence_notes]
                 confidence = result.confidence

@@ -178,11 +178,15 @@ class ChainOfNoteConfig:
                               If fewer are extracted, answer will flag low confidence.
         include_raw_outputs:  Store raw LLM JSON in ChainOfNoteResult.raw_stages
                               for debugging.
+        allow_precomputed_evidence:
+                              If True, caller-provided notes can be used to
+                              skip Stage 1 LLM evidence extraction.
     """
     max_retries:         int  = 2
     skip_verification:   bool = False
     min_notes_required:  int  = 1
     include_raw_outputs: bool = False
+    allow_precomputed_evidence: bool = True
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -232,6 +236,7 @@ class ChainOfNoteGenerator:
         self,
         user_query: str,
         context_chunks: List[Dict[str, str]],
+        precomputed_notes: Optional[List[Dict[str, str]]] = None,
     ) -> ChainOfNoteResult:
         """
         Run the full four-stage Chain-of-Note pipeline.
@@ -255,8 +260,30 @@ class ChainOfNoteGenerator:
         # ── Format context into a single string for prompts ───────────────────
         formatted_context = self._format_context(context_chunks)
 
-        # ── Stage 1: Evidence extraction ──────────────────────────────────────
-        notes, raw_notes = self._extract_evidence(user_query, formatted_context)
+        # ── Stage 1: Evidence extraction (or precomputed evidence) ────────────
+        if self.config.allow_precomputed_evidence and precomputed_notes:
+            notes = [
+                EvidenceNote(
+                    note_id=n.get("note_id", f"PN{i+1}"),
+                    text=n.get("text", ""),
+                    source_id=n.get("source_id", "unknown"),
+                    section=n.get("section", ""),
+                )
+                for i, n in enumerate(precomputed_notes)
+                if isinstance(n, dict) and str(n.get("text", "")).strip()
+            ]
+            raw_notes = {"notes": [
+                {
+                    "note_id": n.note_id,
+                    "text": n.text,
+                    "source_id": n.source_id,
+                    "section": n.section,
+                }
+                for n in notes
+            ]}
+            logger.info(f"Stage 1 skipped: using {len(notes)} precomputed evidence notes.")
+        else:
+            notes, raw_notes = self._extract_evidence(user_query, formatted_context)
         if self.config.include_raw_outputs:
             raw_stages["evidence_extraction"] = raw_notes
 

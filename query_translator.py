@@ -7,8 +7,10 @@ queries to improve retrieval recall from a vector database.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+from pathlib import Path
 from typing import List, Optional
 
 from openai import OpenAI
@@ -20,6 +22,9 @@ try:
     load_dotenv()
 except Exception:
     pass
+
+
+logger = logging.getLogger(__name__)
 
 
 class QueryTranslator:
@@ -60,6 +65,52 @@ class QueryTranslator:
         self.temperature = temperature
 
         self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
+        self.cache_path = Path(os.getenv("QUERY_TRANSLATION_CACHE_PATH", ".cache/query_translations.json"))
+        self._cache = self._load_cache()
+
+    def _load_cache(self) -> dict:
+        try:
+            if self.cache_path.exists():
+                return json.loads(self.cache_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        return {}
+
+    def _save_cache(self) -> None:
+        try:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.cache_path.write_text(json.dumps(self._cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _cache_key(self, original: str, num_queries: int) -> str:
+        norm = re.sub(r"\s+", " ", original).strip().lower()
+        return f"{self.model}|{num_queries}|{norm}"
+
+    @staticmethod
+    def _heuristic_alternatives(user_query: str, max_count: int) -> List[str]:
+        """Offline fallback when translation API is rate-limited/unavailable."""
+        q = user_query.strip()
+        if max_count <= 0:
+            return []
+        variants = [
+            f"{q} challenges and limitations",
+            f"failure modes of {q}",
+            f"{q} empirical weaknesses",
+            q.replace("retrieval augmented generation", "RAG"),
+            q.replace("RAG", "retrieval augmented generation"),
+        ]
+        out = []
+        seen = set()
+        for v in variants:
+            nv = re.sub(r"\s+", " ", v).strip()
+            key = nv.lower()
+            if nv and key not in seen and key != q.lower():
+                seen.add(key)
+                out.append(nv)
+            if len(out) >= max_count:
+                break
+        return out
 
     def _call_llm(self, user_query: str, num_queries: int) -> str:
         """Call the LLM and request concise search-query rewrites."""
@@ -141,14 +192,25 @@ class QueryTranslator:
             raise ValueError("num_queries must be >= 1")
 
         original = re.sub(r"\s+", " ", user_query).strip()
+        cache_key = self._cache_key(original, num_queries)
+        cached = self._cache.get(cache_key)
+        if isinstance(cached, list) and cached:
+            return self._dedupe_keep_order([str(x) for x in cached])[:num_queries]
 
-        llm_output = self._call_llm(original, num_queries=num_queries)
-        alternatives = self._parse_queries(llm_output)
+        try:
+            llm_output = self._call_llm(original, num_queries=num_queries)
+            alternatives = self._parse_queries(llm_output)
+        except Exception as e:
+            logger.warning(f"Query translation API failed, using heuristic fallback: {e}")
+            alternatives = self._heuristic_alternatives(original, max_count=max(1, num_queries - 1))
 
         combined = [original] + alternatives
         final_queries = self._dedupe_keep_order(combined)
+        final_queries = final_queries[:num_queries]
 
-        return final_queries[:num_queries]
+        self._cache[cache_key] = final_queries
+        self._save_cache()
+        return final_queries
 
 
 def translate_query(user_query: str, num_queries: int = 4) -> List[str]:

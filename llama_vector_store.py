@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from typing import Dict, List, Tuple
 
 import chromadb
@@ -160,6 +161,7 @@ class LlamaVectorIndexManager:
                 for c_idx, child_node in enumerate(children):
                     child_id = f"{parent_id}::c{c_idx}"
                     self._set_node_id(child_node, child_id)
+                    child_text = (child_node.get_content() or "").strip()
 
                     md = dict(getattr(child_node, "metadata", {}) or {})
                     md.update(
@@ -168,6 +170,7 @@ class LlamaVectorIndexManager:
                             "section_title": f"parent_{p_idx}",
                             "parent_id": parent_id,
                             "child_index": c_idx,
+                            "precomputed_note": self._precompute_note(child_text),
                         }
                     )
                     child_node.metadata = md
@@ -203,12 +206,14 @@ class LlamaVectorIndexManager:
             for c_idx, node in enumerate(nodes):
                 node_id = f"{doc_id}::flat::c{c_idx}"
                 self._set_node_id(node, node_id)
+                node_text = (node.get_content() or "").strip()
 
                 md = dict(getattr(node, "metadata", {}) or {})
                 md.update(
                     {
                         "document_id": doc_id,
                         "section_title": f"chunk_{c_idx}",
+                        "precomputed_note": self._precompute_note(node_text),
                     }
                 )
                 node.metadata = md
@@ -250,3 +255,23 @@ class LlamaVectorIndexManager:
         # to standard hybrid retrieval without neighbor expansion.
         setattr(index, "_rag_hierarchy", {})
         return index
+
+    def has_existing_index(self) -> bool:
+        """Return True if the configured Chroma collection already has vectors."""
+        try:
+            return int(self.chroma_collection.count()) > 0
+        except Exception:
+            return False
+
+    @staticmethod
+    def _precompute_note(text: str, max_chars: int = 240) -> str:
+        """Create a compact extractive note from a chunk for query-time reuse."""
+        t = re.sub(r"\s+", " ", (text or "").strip())
+        if not t:
+            return ""
+        # First sentence heuristic; fallback to leading span.
+        first_sentence = re.split(r"(?<=[.!?])\s+", t, maxsplit=1)[0].strip()
+        note = first_sentence if first_sentence else t
+        if len(note) > max_chars:
+            note = note[: max_chars - 1].rstrip() + "…"
+        return note

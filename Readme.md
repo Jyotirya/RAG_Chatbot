@@ -9,7 +9,9 @@ It supports:
 - parent-child chunking
 - hybrid retrieval (dense + BM25)
 - query translation (multi-query)
+- query-translation cache + heuristic fallback on rate-limit
 - neighbor expansion (±2 chunks around hits)
+- precomputed chunk notes for faster query-time CoN
 - Chain-of-Note answer generation
 - self-verification and answer revision
 - evaluation and experiment benchmarking
@@ -55,6 +57,9 @@ Pipeline stages:
 	- Runs benchmark experiments over [queries.json](queries.json)
 	- Writes reports to `evaluation_results/`
 
+- [build_chunk_index.py](build_chunk_index.py)
+	- Pre-builds chunk index + embeddings once for faster subsequent runs
+
 - [parse_all_pdfs.py](parse_all_pdfs.py)
 	- Converts all PDFs to JSON into `parsed_papers/`
 
@@ -71,6 +76,7 @@ Pipeline stages:
 	- Chroma-backed LlamaIndex storage
 	- Parent-child chunking and flat chunking (~400-token default)
 	- Stores hierarchy metadata for neighbor expansion
+	- Stores precomputed extractive notes per chunk (`precomputed_note`)
 
 - [llama_retrieval.py](llama_retrieval.py)
 	- Dense retriever + BM25 retriever
@@ -80,6 +86,7 @@ Pipeline stages:
 
 - [query_translator.py](query_translator.py)
 	- Uses GitHub Models (OpenAI-compatible API) to produce alternate retrieval queries
+	- Adds local cache and heuristic fallback when API rate limit is hit
 
 - [chain_of_note.py](chain_of_note.py)
 	- 4 stages: evidence extraction, reasoning, answer generation, verification
@@ -170,7 +177,22 @@ python parse_all_pdfs.py
 
 Output directory: `parsed_papers/`
 
-### B) Ask a question and get final answer
+### B) Build chunks + embeddings (+ precomputed notes)
+
+After parsing JSON, build the vector index once. This step creates chunks,
+embeddings, and stores `precomputed_note` metadata per chunk.
+
+```bash
+python build_chunk_index.py --chunking-strategy parent_child --embedding-model mini_lm
+```
+
+For flat chunking:
+
+```bash
+python build_chunk_index.py --chunking-strategy flat --flat-chunk-size 400 --embedding-model bge_base
+```
+
+### C) Ask a question and get final answer
 
 ```bash
 python run_llama_pipeline.py --query "What are key limitations of retrieval augmented generation?"
@@ -182,7 +204,8 @@ You can choose strategy/model while running:
 python run_llama_pipeline.py \
 	--query "What are key limitations of retrieval augmented generation?" \
 	--chunking-strategy parent_child \
-	--embedding-model mini_lm
+	--embedding-model mini_lm \
+	--reuse-index
 ```
 
 Flat chunking (normal chunks, ~400 tokens):
@@ -192,7 +215,8 @@ python run_llama_pipeline.py \
 	--query "What are key limitations of retrieval augmented generation?" \
 	--chunking-strategy flat \
 	--flat-chunk-size 400 \
-	--embedding-model bge_base
+	--embedding-model bge_base \
+	--reuse-index
 ```
 
 Output includes:
@@ -203,7 +227,7 @@ Output includes:
 - whether verification revised answer
 - top retrieved chunks
 
-### C) Run benchmark experiments
+### D) Run benchmark experiments
 
 ```bash
 python run_evaluation.py
@@ -215,12 +239,43 @@ With explicit strategy/model:
 python run_evaluation.py --chunking-strategy flat --flat-chunk-size 400 --embedding-model bge_base
 ```
 
+Speed/rate-limit friendly evaluation mode:
+
+```bash
+python run_evaluation.py \
+	--reuse-index \
+	--disable-answer-generation
+```
+
+Or keep answer generation but skip verification:
+
+```bash
+python run_evaluation.py --reuse-index --skip-self-verification
+```
+
 Outputs in `evaluation_results/`:
 
 - `summary.json`
 - `metrics_table.md`
 - `comparison_summary.md`
 - one `result.json` per experiment
+
+### E) Use the web interface (all-in-one)
+
+You can run all major workflow actions from a webpage (parse, build chunks+notes,
+ask query, run evaluation):
+
+```bash
+streamlit run web_app.py
+```
+
+The UI includes options for:
+
+- chunking strategy (`parent_child` / `flat`)
+- embedding model (`mini_lm` / `bge_base`)
+- reuse existing index
+- query-time generation/verification toggles
+- evaluation metrics display
 
 ---
 
@@ -266,6 +321,16 @@ Most runtime knobs are controlled in [run_llama_pipeline.py](run_llama_pipeline.
 - `enable_answer_generation`
 - `skip_self_verification`
 - `answer_model`
+- `reuse_index` (CLI flag in runners)
+- `disable_answer_generation` (evaluation CLI)
+
+### Extra utility
+
+Build index once (recommended for faster iterations):
+
+```bash
+python build_chunk_index.py --chunking-strategy parent_child --embedding-model mini_lm
+```
 
 ---
 
@@ -276,6 +341,13 @@ Most runtime knobs are controlled in [run_llama_pipeline.py](run_llama_pipeline.
 - Check `.env` API key and endpoint values
 - Ensure internet access to GitHub Models endpoint
 - Try `enable_answer_generation=False` to isolate retrieval behavior
+
+### Rate limit errors (429)
+
+- Use `--reuse-index` to avoid repeated rebuild work
+- Use evaluation retrieval-only mode: `--disable-answer-generation`
+- Or reduce LLM calls with `--skip-self-verification`
+- Query translation now uses local cache + heuristic fallback when provider limits are hit
 
 ### Duplicate ID errors in vector store
 

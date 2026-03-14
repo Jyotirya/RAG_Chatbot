@@ -1,0 +1,134 @@
+{
+  "gpt-4o-mini|4|how does the scaled dot-product attention mechanism used in transformers mitigate gradient instability when the dimensionality of keys and queries becomes large?": [
+    "How does the scaled dot-product attention mechanism used in Transformers mitigate gradient instability when the dimensionality of keys and queries becomes large?",
+    "How does the scaled dot-product attention mechanism used in Transformers mitigate gradient instability when the dimensionality of keys and queries becomes large? challenges and limitations",
+    "failure modes of How does the scaled dot-product attention mechanism used in Transformers mitigate gradient instability when the dimensionality of keys and queries becomes large?",
+    "How does the scaled dot-product attention mechanism used in Transformers mitigate gradient instability when the dimensionality of keys and queries becomes large? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what is the mathematical structure of multi-head attention and why does it improve representation learning compared to single attention mechanisms?": [
+    "What is the mathematical structure of multi-head attention and why does it improve representation learning compared to single attention mechanisms?",
+    "What is the mathematical structure of multi-head attention and why does it improve representation learning compared to single attention mechanisms? challenges and limitations",
+    "failure modes of What is the mathematical structure of multi-head attention and why does it improve representation learning compared to single attention mechanisms?",
+    "What is the mathematical structure of multi-head attention and why does it improve representation learning compared to single attention mechanisms? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what are key limitations of retrieval augmented generation?": [
+    "What are key limitations of retrieval augmented generation?",
+    "What are key limitations of retrieval augmented generation? challenges and limitations",
+    "failure modes of What are key limitations of retrieval augmented generation?",
+    "What are key limitations of retrieval augmented generation? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|why is positional encoding necessary in the transformer architecture and how is it implemented?": [
+    "Why is positional encoding necessary in the Transformer architecture and how is it implemented?",
+    "Why is positional encoding necessary in the Transformer architecture and how is it implemented? challenges and limitations",
+    "failure modes of Why is positional encoding necessary in the Transformer architecture and how is it implemented?",
+    "Why is positional encoding necessary in the Transformer architecture and how is it implemented? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does bert achieve deep bidirectional contextual understanding during pretraining?": [
+    "How does BERT achieve deep bidirectional contextual understanding during pretraining?",
+    "How does BERT achieve deep bidirectional contextual understanding during pretraining? challenges and limitations",
+    "failure modes of How does BERT achieve deep bidirectional contextual understanding during pretraining?",
+    "How does BERT achieve deep bidirectional contextual understanding during pretraining? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what role does next sentence prediction play in bert pretraining and how does it help downstream tasks?": [
+    "What role does Next Sentence Prediction play in BERT pretraining and how does it help downstream tasks?",
+    "What role does Next Sentence Prediction play in BERT pretraining and how does it help downstream tasks? challenges and limitations",
+    "failure modes of What role does Next Sentence Prediction play in BERT pretraining and how does it help downstream tasks?",
+    "What role does Next Sentence Prediction play in BERT pretraining and how does it help downstream tasks? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does the few-shot capability of gpt-3 emerge from scaling rather than explicit training for each task?": [
+    "How does the few-shot capability of GPT-3 emerge from scaling rather than explicit training for each task?",
+    "How does the few-shot capability of GPT-3 emerge from scaling rather than explicit training for each task? challenges and limitations",
+    "failure modes of How does the few-shot capability of GPT-3 emerge from scaling rather than explicit training for each task?",
+    "How does the few-shot capability of GPT-3 emerge from scaling rather than explicit training for each task? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what empirical scaling laws did kaplan et al. identify for neural language models?": [
+    "What empirical scaling laws did Kaplan et al. identify for neural language models?",
+    "What empirical scaling laws did Kaplan et al. identify for neural language models? challenges and limitations",
+    "failure modes of What empirical scaling laws did Kaplan et al. identify for neural language models?",
+    "What empirical scaling laws did Kaplan et al. identify for neural language models? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|why does retrieval-augmented generation improve factual accuracy compared to parametric language models alone?": [
+    "Why does retrieval-augmented generation improve factual accuracy compared to parametric language models alone?",
+    "Why does retrieval-augmented generation improve factual accuracy compared to parametric language models alone? challenges and limitations",
+    "failure modes of Why does retrieval-augmented generation improve factual accuracy compared to parametric language models alone?",
+    "Why does retrieval-augmented generation improve factual accuracy compared to parametric language models alone? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does the rag model integrate retrieved documents into the generation process?": [
+    "How does the RAG model integrate retrieved documents into the generation process?",
+    "How does the RAG model integrate retrieved documents into the generation process? challenges and limitations",
+    "failure modes of How does the RAG model integrate retrieved documents into the generation process?",
+    "How does the RAG model integrate retrieved documents into the generation process? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what distinguishes the rag-sequence and rag-token variants proposed in the original rag paper?": [
+    "What distinguishes the RAG-Sequence and RAG-Token variants proposed in the original RAG paper?",
+    "What distinguishes the RAG-Sequence and RAG-Token variants proposed in the original RAG paper? challenges and limitations",
+    "failure modes of What distinguishes the RAG-Sequence and RAG-Token variants proposed in the original RAG paper?",
+    "What distinguishes the RAG-Sequence and RAG-Token variants proposed in the original RAG paper? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does realm integrate retrieval into pretraining rather than using it only during inference?": [
+    "How does REALM integrate retrieval into pretraining rather than using it only during inference?",
+    "How does REALM integrate retrieval into pretraining rather than using it only during inference? challenges and limitations",
+    "failure modes of How does REALM integrate retrieval into pretraining rather than using it only during inference?",
+    "How does REALM integrate retrieval into pretraining rather than using it only during inference? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what architectural innovation allows retro models to scale to trillions of tokens without proportionally increasing parameters?": [
+    "What architectural innovation allows RETRO models to scale to trillions of tokens without proportionally increasing parameters?",
+    "What architectural innovation allows RETRO models to scale to trillions of tokens without proportionally increasing parameters? challenges and limitations",
+    "failure modes of What architectural innovation allows RETRO models to scale to trillions of tokens without proportionally increasing parameters?",
+    "What architectural innovation allows RETRO models to scale to trillions of tokens without proportionally increasing parameters? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what methodological principle underlies chain-of-thought prompting in large language models?": [
+    "What methodological principle underlies Chain-of-Thought prompting in large language models?",
+    "What methodological principle underlies Chain-of-Thought prompting in large language models? challenges and limitations",
+    "failure modes of What methodological principle underlies Chain-of-Thought prompting in large language models?",
+    "What methodological principle underlies Chain-of-Thought prompting in large language models? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does self-consistency improve reasoning accuracy in large language models?": [
+    "How does self-consistency improve reasoning accuracy in large language models?",
+    "How does self-consistency improve reasoning accuracy in large language models? challenges and limitations",
+    "failure modes of How does self-consistency improve reasoning accuracy in large language models?",
+    "How does self-consistency improve reasoning accuracy in large language models? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what conceptual difference exists between chain-of-thought prompting and tree-of-thought reasoning?": [
+    "What conceptual difference exists between Chain-of-Thought prompting and Tree-of-Thought reasoning?",
+    "What conceptual difference exists between Chain-of-Thought prompting and Tree-of-Thought reasoning? challenges and limitations",
+    "failure modes of What conceptual difference exists between Chain-of-Thought prompting and Tree-of-Thought reasoning?",
+    "What conceptual difference exists between Chain-of-Thought prompting and Tree-of-Thought reasoning? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does the react framework combine reasoning with action?": [
+    "How does the ReAct framework combine reasoning with action?",
+    "How does the ReAct framework combine reasoning with action? challenges and limitations",
+    "failure modes of How does the ReAct framework combine reasoning with action?",
+    "How does the ReAct framework combine reasoning with action? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does toolformer enable language models to learn tool usage without explicit supervision?": [
+    "How does Toolformer enable language models to learn tool usage without explicit supervision?",
+    "How does Toolformer enable language models to learn tool usage without explicit supervision? challenges and limitations",
+    "failure modes of How does Toolformer enable language models to learn tool usage without explicit supervision?",
+    "How does Toolformer enable language models to learn tool usage without explicit supervision? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what is the fundamental idea behind diffusion probabilistic models?": [
+    "What is the fundamental idea behind diffusion probabilistic models?",
+    "What is the fundamental idea behind diffusion probabilistic models? challenges and limitations",
+    "failure modes of What is the fundamental idea behind diffusion probabilistic models?",
+    "What is the fundamental idea behind diffusion probabilistic models? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|why are diffusion models considered more stable than adversarial generative models during training?": [
+    "Why are diffusion models considered more stable than adversarial generative models during training?",
+    "Why are diffusion models considered more stable than adversarial generative models during training? challenges and limitations",
+    "failure modes of Why are diffusion models considered more stable than adversarial generative models during training?",
+    "Why are diffusion models considered more stable than adversarial generative models during training? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|what computational advantage do latent diffusion models provide over pixel-space diffusion models?": [
+    "What computational advantage do latent diffusion models provide over pixel-space diffusion models?",
+    "What computational advantage do latent diffusion models provide over pixel-space diffusion models? challenges and limitations",
+    "failure modes of What computational advantage do latent diffusion models provide over pixel-space diffusion models?",
+    "What computational advantage do latent diffusion models provide over pixel-space diffusion models? empirical weaknesses"
+  ],
+  "gpt-4o-mini|4|how does the palm architecture leverage pathways infrastructure to improve scaling efficiency?": [
+    "How does the PaLM architecture leverage Pathways infrastructure to improve scaling efficiency?",
+    "How does the PaLM architecture leverage Pathways infrastructure to improve scaling efficiency? challenges and limitations",
+    "failure modes of How does the PaLM architecture leverage Pathways infrastructure to improve scaling efficiency?",
+    "How does the PaLM architecture leverage Pathways infrastructure to improve scaling efficiency? empirical weaknesses"
+  ]
+}

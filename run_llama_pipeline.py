@@ -44,6 +44,11 @@ def main() -> None:
         default=None,
         help="Neighbor expansion window for parent_child strategy (default 2).",
     )
+    parser.add_argument(
+        "--reuse-index",
+        action="store_true",
+        help="Load existing persisted index if available (faster startup).",
+    )
     args = parser.parse_args()
 
     project_root = Path(__file__).parent
@@ -60,7 +65,14 @@ def main() -> None:
         chunking_strategy=args.chunking_strategy,
     )
     manager.flat_chunking.chunk_size = max(50, int(args.flat_chunk_size))
-    index = manager.build_index(docs)
+    if args.reuse_index and manager.has_existing_index():
+        index = manager.load_index()
+        if args.chunking_strategy == "parent_child" and neighbor_window > 0:
+            # Loaded index does not include runtime hierarchy reconstruction.
+            neighbor_window = 0
+            print("Loaded persisted index; disabling neighbor expansion for this run.")
+    else:
+        index = manager.build_index(docs)
 
     pipeline = make_llama_pipeline_factory(index=index)(
         {
