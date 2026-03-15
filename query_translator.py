@@ -40,27 +40,27 @@ class QueryTranslator:
         """Initialize client and configuration.
 
         Environment variables used by default:
-        - GITHUB_MODELS_API_KEY (or GITHUB_TOKEN)
-        - GITHUB_MODELS_ENDPOINT (default: https://models.inference.ai.azure.com)
+        - OPENROUTER_API_KEY
+        - OPENROUTER_BASE_URL (default: https://openrouter.ai/api/v1)
         - QUERY_TRANSLATOR_MODEL (preferred)
-        - GITHUB_MODELS_MODEL (fallback, default: gpt-4o-mini)
+        - OPENROUTER_MODEL (fallback, default: openai/gpt-4o-mini)
         """
-        self.api_key = api_key or os.getenv("GITHUB_MODELS_API_KEY") or os.getenv("GITHUB_TOKEN")
+        self.api_key = api_key or os.getenv("OPENROUTER_API_KEY")
         if not self.api_key:
             raise ValueError(
-                "Missing API key. Set GITHUB_MODELS_API_KEY (or GITHUB_TOKEN)."
+                "Missing API key. Set OPENROUTER_API_KEY."
             )
 
         self.base_url = (
             base_url
-            or os.getenv("GITHUB_MODELS_ENDPOINT")
-            or "https://models.inference.ai.azure.com"
+            or os.getenv("OPENROUTER_BASE_URL")
+            or "https://openrouter.ai/api/v1"
         )
         self.model = (
             model
             or os.getenv("QUERY_TRANSLATOR_MODEL")
-            or os.getenv("GITHUB_MODELS_MODEL")
-            or "gpt-4o-mini"
+            or os.getenv("OPENROUTER_MODEL")
+            or "openai/gpt-4o-mini"
         )
         self.temperature = temperature
 
@@ -149,26 +149,72 @@ class QueryTranslator:
         if not text:
             return []
 
+        # Many providers wrap JSON in markdown fences. Remove them first.
+        unfenced = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        unfenced = re.sub(r"\s*```$", "", unfenced).strip()
+
+        parse_candidates = [text, unfenced]
+
+        # Try extracting a JSON list/object substring as an additional candidate.
+        # Example:
+        # ```json
+        # ["q1", "q2"]
+        # ```
+        bracket_match = re.search(r"\[[\s\S]*\]", unfenced)
+        if bracket_match:
+            parse_candidates.append(bracket_match.group(0))
+        obj_match = re.search(r"\{[\s\S]*\}", unfenced)
+        if obj_match:
+            parse_candidates.append(obj_match.group(0))
+
         # Prefer strict JSON parsing.
-        try:
-            parsed = json.loads(text)
-            if isinstance(parsed, list):
-                return [str(x).strip() for x in parsed if str(x).strip()]
-            if isinstance(parsed, dict) and "queries" in parsed and isinstance(parsed["queries"], list):
-                return [str(x).strip() for x in parsed["queries"] if str(x).strip()]
-        except Exception:
-            pass
+        for candidate in parse_candidates:
+            try:
+                parsed = json.loads(candidate)
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x).strip()]
+                if isinstance(parsed, dict) and "queries" in parsed and isinstance(parsed["queries"], list):
+                    return [str(x).strip() for x in parsed["queries"] if str(x).strip()]
+            except Exception:
+                continue
 
         # Fallback: parse bullet/numbered lines.
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in unfenced.splitlines() if ln.strip()]
         cleaned: List[str] = []
         for ln in lines:
             ln = re.sub(r"^[-*•]\s+", "", ln)
             ln = re.sub(r"^\d+[\).:-]?\s*", "", ln)
-            ln = ln.strip(" \"'")
+            ln = ln.rstrip(",").strip(" \"'")
+            # Skip markdown/code-fence artifacts and punctuation-only lines.
+            if not ln or ln.lower() in {"json", "[", "]", "{" , "}"}:
+                continue
+            if not re.search(r"[a-zA-Z0-9]", ln):
+                continue
             if ln:
                 cleaned.append(ln)
         return cleaned
+
+    @staticmethod
+    def _normalize_query_text(query: str) -> str:
+        q = re.sub(r"\s+", " ", str(query or "")).strip()
+        # Remove common LLM formatting artifacts.
+        q = q.strip("\"'` ")
+        q = re.sub(r"^[\[\]\{\},:;]+", "", q).strip()
+        q = re.sub(r"[\[\]\{\},:;]+$", "", q).strip()
+        q = q.strip("\"'` ")
+        return q
+
+    @staticmethod
+    def _is_meaningful_query(query: str) -> bool:
+        q = QueryTranslator._normalize_query_text(query)
+        if len(q) < 4:
+            return False
+        if q in {"[", "]", "{", "}", "json", "```", "```json"}:
+            return False
+        # Must contain enough alphanumeric signal to be a search query.
+        if len(re.findall(r"[A-Za-z0-9]", q)) < 3:
+            return False
+        return True
 
     @staticmethod
     def _dedupe_keep_order(queries: List[str]) -> List[str]:
@@ -176,11 +222,12 @@ class QueryTranslator:
         seen = set()
         unique: List[str] = []
         for q in queries:
-            normalized = re.sub(r"\s+", " ", q).strip().lower()
+            cleaned = QueryTranslator._normalize_query_text(q)
+            normalized = cleaned.lower()
             if not normalized or normalized in seen:
                 continue
             seen.add(normalized)
-            unique.append(re.sub(r"\s+", " ", q).strip())
+            unique.append(cleaned)
         return unique
 
     def translate(self, user_query: str, num_queries: int = 4) -> List[str]:
@@ -195,7 +242,11 @@ class QueryTranslator:
         cache_key = self._cache_key(original, num_queries)
         cached = self._cache.get(cache_key)
         if isinstance(cached, list) and cached:
-            return self._dedupe_keep_order([str(x) for x in cached])[:num_queries]
+            cached_queries = self._dedupe_keep_order([str(x) for x in cached])
+            cached_queries = [q for q in cached_queries if self._is_meaningful_query(q)]
+            if original not in cached_queries:
+                cached_queries = [original] + cached_queries
+            return cached_queries[:num_queries]
 
         try:
             llm_output = self._call_llm(original, num_queries=num_queries)
@@ -206,6 +257,9 @@ class QueryTranslator:
 
         combined = [original] + alternatives
         final_queries = self._dedupe_keep_order(combined)
+        final_queries = [q for q in final_queries if self._is_meaningful_query(q)]
+        if original not in final_queries:
+            final_queries = [original] + final_queries
         final_queries = final_queries[:num_queries]
 
         self._cache[cache_key] = final_queries

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import math
+import re
 from typing import List
 
 from llama_index.core.schema import NodeWithScore
@@ -46,11 +48,23 @@ class LlamaHybridRetriever:
 
     def retrieve(self, query: str):
         vector_nodes = self.vector_retriever.retrieve(query)
+        vector_nodes = [n for n in vector_nodes if math.isfinite(float(getattr(n, "score", 0.0) or 0.0))]
         if self.bm25_retriever is None:
             base_nodes = vector_nodes[: self.fusion_top_k]
             return self._expand_with_neighbors(base_nodes)
 
-        bm25_nodes = self.bm25_retriever.retrieve(query)
+        try:
+            bm25_nodes = self.bm25_retriever.retrieve(query)
+        except Exception:
+            bm25_nodes = []
+        bm25_nodes = [n for n in bm25_nodes if math.isfinite(float(getattr(n, "score", 0.0) or 0.0))]
+
+        # If BM25 has no usable output (common when only persisted vectors are
+        # loaded), prefer dense retrieval instead of injecting noisy fusion.
+        if not bm25_nodes:
+            base_nodes = vector_nodes[: self.fusion_top_k]
+            return self._expand_with_neighbors(base_nodes)
+
         fused = self._rrf_fuse(vector_nodes, bm25_nodes, top_k=self.fusion_top_k)
         return self._expand_with_neighbors(fused)
 
@@ -133,25 +147,59 @@ class TranslatedLlamaRetriever:
         query_translator: QueryTranslator,
         translated_queries: int = 4,
         per_query_top_k: int = 4,
+        final_top_k: int | None = None,
     ) -> None:
         self.hybrid_retriever = hybrid_retriever
         self.query_translator = query_translator
         self.translated_queries = translated_queries
         self.per_query_top_k = per_query_top_k
+        self.final_top_k = final_top_k
+
+    @staticmethod
+    def _is_usable_query(q: str) -> bool:
+        text = re.sub(r"\s+", " ", str(q or "")).strip()
+        if len(text) < 4:
+            return False
+        if text.lower() in {"json", "```", "```json", "[", "]", "{", "}"}:
+            return False
+        return bool(re.search(r"[a-zA-Z0-9]", text))
+
+    @staticmethod
+    def _node_id(node_with_score) -> str:
+        node = getattr(node_with_score, "node", None)
+        return str(getattr(node, "node_id", "") or "")
 
     def retrieve(self, query: str):
         queries = self.query_translator.translate(query, num_queries=self.translated_queries)
+        # Keep only usable translated queries; always include original query first.
+        usable = [q for q in queries if self._is_usable_query(q)]
+        if not usable or usable[0].strip().lower() != query.strip().lower():
+            usable = [query] + [q for q in usable if q.strip().lower() != query.strip().lower()]
 
-        merged = []
-        seen = set()
-        for q in queries:
+        merged_by_id = {}
+        for q in usable:
             nodes = self.hybrid_retriever.retrieve(q)
             for n in nodes[: self.per_query_top_k]:
-                node_id = getattr(n.node, "node_id", None)
-                if node_id and node_id in seen:
+                node_id = self._node_id(n)
+                if not node_id:
                     continue
-                if node_id:
-                    seen.add(node_id)
-                merged.append(n)
+                prev = merged_by_id.get(node_id)
+                score = float(getattr(n, "score", 0.0) or 0.0)
+                if prev is None:
+                    merged_by_id[node_id] = n
+                else:
+                    prev_score = float(getattr(prev, "score", 0.0) or 0.0)
+                    if score > prev_score:
+                        merged_by_id[node_id] = n
 
-        return merged
+        merged = list(merged_by_id.values())
+        merged.sort(key=lambda x: float(getattr(x, "score", 0.0) or 0.0), reverse=True)
+
+        if self.final_top_k is not None:
+            keep = max(1, int(self.final_top_k))
+        else:
+            keep = max(
+                int(self.hybrid_retriever.fusion_top_k),
+                int(self.per_query_top_k * 2),
+            )
+        return merged[:keep]

@@ -26,7 +26,8 @@ from pdf_parser import parse_pdf_folder
 ROOT = Path(__file__).parent
 
 
-def _manager_from_ui(
+@st.cache_resource(show_spinner=False)
+def _cached_manager(
     persist_dir: str,
     embedding_model: str,
     chunking_strategy: str,
@@ -39,6 +40,15 @@ def _manager_from_ui(
     )
     manager.flat_chunking.chunk_size = max(50, int(flat_chunk_size))
     return manager
+
+
+def _manager_from_ui(
+    persist_dir: str,
+    embedding_model: str,
+    chunking_strategy: str,
+    flat_chunk_size: int,
+) -> LlamaVectorIndexManager:
+    return _cached_manager(persist_dir, embedding_model, chunking_strategy, int(flat_chunk_size))
 
 
 def _index_status(manager: LlamaVectorIndexManager) -> str:
@@ -167,6 +177,108 @@ def _run_evaluation(
     ]
 
 
+def _load_evaluation_artifacts(output_dir: str) -> Dict[str, Any]:
+    """Load evaluation artifacts written by run_evaluation flow."""
+    out_root = ROOT / output_dir
+    artifacts: Dict[str, Any] = {
+        "summary": [],
+        "experiments": {},
+        "metrics_table_md": "",
+        "comparison_summary_md": "",
+    }
+
+    summary_path = out_root / "summary.json"
+    if summary_path.exists():
+        artifacts["summary"] = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    metrics_md = out_root / "metrics_table.md"
+    if metrics_md.exists():
+        artifacts["metrics_table_md"] = metrics_md.read_text(encoding="utf-8")
+
+    comp_md = out_root / "comparison_summary.md"
+    if comp_md.exists():
+        artifacts["comparison_summary_md"] = comp_md.read_text(encoding="utf-8")
+
+    if out_root.exists():
+        for child in sorted(out_root.iterdir()):
+            if not child.is_dir():
+                continue
+            result_path = child / "result.json"
+            if result_path.exists():
+                artifacts["experiments"][child.name] = json.loads(result_path.read_text(encoding="utf-8"))
+
+    return artifacts
+
+
+def _render_evaluation_results(output_dir: str) -> None:
+    """Render complete evaluation outputs in the Streamlit UI."""
+    artifacts = _load_evaluation_artifacts(output_dir)
+
+    st.markdown("### Evaluation Summary")
+    if artifacts["summary"]:
+        st.dataframe(artifacts["summary"])
+    else:
+        st.info("No summary.json found yet.")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        if artifacts["metrics_table_md"]:
+            with st.expander("metrics_table.md", expanded=False):
+                st.markdown(artifacts["metrics_table_md"])
+    with col2:
+        if artifacts["comparison_summary_md"]:
+            with st.expander("comparison_summary.md", expanded=False):
+                st.markdown(artifacts["comparison_summary_md"])
+
+    st.markdown("### Per-Experiment Details")
+    experiments: Dict[str, Any] = artifacts["experiments"]
+    if not experiments:
+        st.info("No per-experiment result.json files found yet.")
+        return
+
+    exp_names = sorted(experiments.keys())
+    selected = st.selectbox("Select experiment", exp_names)
+    payload = experiments[selected]
+
+    header_metrics = {
+        "experiment_name": payload.get("experiment_name", selected),
+        "precision_at_5": payload.get("precision_at_5"),
+        "recall_at_5": payload.get("recall_at_5"),
+        "hit_rate": payload.get("hit_rate"),
+        "mrr": payload.get("mrr"),
+        "avg_grounding_score": payload.get("avg_grounding_score"),
+        "avg_keyword_overlap": payload.get("avg_keyword_overlap"),
+        "average_answer_score": payload.get("average_answer_score"),
+        "params": payload.get("params", {}),
+    }
+    st.json(header_metrics)
+
+    per_query = payload.get("per_query", []) or []
+    if per_query:
+        compact_rows = []
+        for item in per_query:
+            retrieval = item.get("retrieval", {})
+            generation = item.get("generation", {})
+            compact_rows.append(
+                {
+                    "query": item.get("query", ""),
+                    "retrieved_doc_ids": retrieval.get("retrieved_doc_ids", []),
+                    "precision_at_k": retrieval.get("precision_at_k"),
+                    "recall_at_k": retrieval.get("recall_at_k"),
+                    "hit_rate": retrieval.get("hit_rate"),
+                    "reciprocal_rank": retrieval.get("reciprocal_rank"),
+                    "grounding_score": generation.get("grounding_score"),
+                    "keyword_overlap_score": generation.get("keyword_overlap_score"),
+                    "answer_preview": str(generation.get("answer", ""))[:180],
+                }
+            )
+        st.markdown("#### Per-query metrics")
+        st.dataframe(compact_rows)
+
+        with st.expander("Raw per_query payload (full)", expanded=False):
+            st.json(per_query)
+
+
 def main() -> None:
     st.set_page_config(page_title="RAG Pipeline UI", layout="wide")
     st.title("AI Research RAG Pipeline")
@@ -288,14 +400,10 @@ def main() -> None:
                 )
             st.success(f"Evaluation complete. Results written to {output_dir}/")
             st.dataframe(summary_rows)
+            _render_evaluation_results(output_dir)
 
-        if st.button("Load Latest Evaluation Summary"):
-            summary_path = ROOT / output_dir / "summary.json"
-            if not summary_path.exists():
-                st.warning(f"No summary found at {summary_path}")
-            else:
-                payload = json.loads(summary_path.read_text(encoding="utf-8"))
-                st.dataframe(payload)
+        if st.button("Load Full Evaluation Results"):
+            _render_evaluation_results(output_dir)
 
 
 if __name__ == "__main__":

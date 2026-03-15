@@ -56,6 +56,11 @@ def main() -> None:
         action="store_true",
         help="Keep answer generation but skip verification stage to reduce LLM calls.",
     )
+    parser.add_argument(
+        "--use-precomputed-notes",
+        action="store_true",
+        help="Use precomputed chunk notes in Chain-of-Note Stage-1 (default is fresh notes per query).",
+    )
     args = parser.parse_args()
 
     root = Path(__file__).parent
@@ -95,6 +100,7 @@ def main() -> None:
                 "per_query_top_k": 4,
                 "enable_answer_generation": not args.disable_answer_generation,
                 "skip_self_verification": bool(args.skip_self_verification),
+                "use_precomputed_notes": bool(args.use_precomputed_notes),
             },
         ),
         ExperimentConfig(
@@ -107,6 +113,7 @@ def main() -> None:
                 "per_query_top_k": 6,
                 "enable_answer_generation": not args.disable_answer_generation,
                 "skip_self_verification": bool(args.skip_self_verification),
+                "use_precomputed_notes": bool(args.use_precomputed_notes),
             },
         ),
         ExperimentConfig(
@@ -119,6 +126,7 @@ def main() -> None:
                 "per_query_top_k": 5,
                 "enable_answer_generation": not args.disable_answer_generation,
                 "skip_self_verification": bool(args.skip_self_verification),
+                "use_precomputed_notes": bool(args.use_precomputed_notes),
             },
         ),
     ]

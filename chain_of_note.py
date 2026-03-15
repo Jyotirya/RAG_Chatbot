@@ -282,6 +282,13 @@ class ChainOfNoteGenerator:
                 for n in notes
             ]}
             logger.info(f"Stage 1 skipped: using {len(notes)} precomputed evidence notes.")
+
+            # Safety net: refresh when precomputed notes are weakly aligned to query.
+            if self._should_refresh_precomputed_evidence(user_query, notes):
+                logger.info("Precomputed notes appear weak for this query; refreshing evidence via LLM extraction.")
+                refreshed_notes, refreshed_raw = self._extract_evidence(user_query, formatted_context)
+                if refreshed_notes:
+                    notes, raw_notes = refreshed_notes, refreshed_raw
         else:
             notes, raw_notes = self._extract_evidence(user_query, formatted_context)
         if self.config.include_raw_outputs:
@@ -420,6 +427,89 @@ class ChainOfNoteGenerator:
             for n in notes
         )
 
+    @staticmethod
+    def _tokenize_for_matching(text: str) -> set[str]:
+        """Tokenize text for lightweight lexical relevance checks."""
+        stop = {
+            "what", "which", "when", "where", "why", "how", "that", "this",
+            "with", "from", "into", "about", "their", "there", "have", "has",
+            "were", "been", "being", "than", "then", "they", "them", "those",
+            "these", "your", "you", "for", "and", "the", "are", "was", "were",
+            "will", "would", "could", "should", "can", "may", "might", "not",
+            "but", "use", "using", "used", "model", "models", "paper", "papers",
+            "generation", "retrieval", "augmented", "rag",
+        }
+        toks = re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{2,}", (text or "").lower())
+        return {t for t in toks if t not in stop}
+
+    @staticmethod
+    def _is_noisy_precomputed_note(text: str) -> bool:
+        """Heuristic check for low-quality precomputed notes."""
+        t = str(text or "").strip()
+        if not t:
+            return True
+
+        low = t.lower()
+
+        # Code/template artifacts often pollute extracted first-sentence notes.
+        code_markers = [
+            "def ", "return ", "class ", "import ", "self.",
+            "config.", "=>", "{product}", "{type}",
+        ]
+        if any(m in low for m in code_markers):
+            return True
+
+        # Excessive symbol density usually indicates equations/snippets, not notes.
+        symbol_count = len(re.findall(r"[^a-zA-Z0-9\s]", t))
+        if symbol_count / max(1, len(t)) > 0.28:
+            return True
+
+        # Very low natural-language word count is usually not useful evidence.
+        words = re.findall(r"[A-Za-z]{3,}", t)
+        if len(words) < 6:
+            return True
+
+        return False
+
+    def _should_refresh_precomputed_evidence(self, query: str, notes: List[EvidenceNote]) -> bool:
+        """Decide whether to replace precomputed notes with fresh extraction."""
+        if not notes:
+            return True
+
+        q_tokens = self._tokenize_for_matching(query)
+        if not q_tokens:
+            return False
+
+        note_texts = [str(n.text or "").lower() for n in notes if str(n.text or "").strip()]
+        if not note_texts:
+            return True
+
+        noisy_count = sum(1 for n in notes if self._is_noisy_precomputed_note(n.text))
+        noisy_ratio = noisy_count / max(1, len(notes))
+        if noisy_ratio >= 0.3:
+            return True
+
+        matched_notes = 0
+        for nt in note_texts:
+            if any(tok in nt for tok in q_tokens):
+                matched_notes += 1
+
+        coverage_ratio = matched_notes / max(1, len(note_texts))
+
+        # For "limitations/challenges"-type questions, precomputed first-sentence
+        # notes are often too generic. Force refresh if cues are missing.
+        limitation_cues = {
+            "limitation", "limitations", "challenge", "challenges", "drawback",
+            "drawbacks", "weakness", "weaknesses", "failure", "failures", "problem", "problems",
+        }
+        query_has_limitation_intent = any(c in (query or "").lower() for c in limitation_cues)
+        notes_have_limitation_cues = any(any(c in nt for c in limitation_cues) for nt in note_texts)
+        if query_has_limitation_intent and not notes_have_limitation_cues:
+            return True
+
+        # If most notes do not mention query-specific terms, refresh.
+        return coverage_ratio < 0.35
+
     # ─────────────────────────────────────────────────────────────────────────
     # LLM call wrapper
     # ─────────────────────────────────────────────────────────────────────────
@@ -494,7 +584,6 @@ class ChainOfNoteGenerator:
         try:
             return json.loads(cleaned)
         except json.JSONDecodeError as e:
-            # Try extracting the first JSON object/array from the string
             match = re.search(r"\{.*\}", cleaned, re.DOTALL)
             if match:
                 try:

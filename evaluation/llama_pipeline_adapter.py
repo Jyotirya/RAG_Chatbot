@@ -31,6 +31,7 @@ class LlamaPipelineConfig:
     enable_answer_generation: bool = True
     skip_self_verification: bool = False
     answer_model: Optional[str] = None
+    use_precomputed_notes: bool = False
 
 
 class LlamaPipelineRunner:
@@ -64,6 +65,7 @@ class LlamaPipelineRunner:
                     config=ChainOfNoteConfig(
                         skip_verification=cfg.skip_self_verification,
                         include_raw_outputs=False,
+                        allow_precomputed_evidence=cfg.use_precomputed_notes,
                     ),
                 )
             except Exception:
@@ -81,6 +83,7 @@ class LlamaPipelineRunner:
             node = getattr(n, "node", None)
             meta = getattr(node, "metadata", {}) if node is not None else {}
             doc_id = str(meta.get("document_id") or meta.get("doc_id") or meta.get("source") or "")
+            doc_title = str(meta.get("title") or "")
             section_title = str(meta.get("section_title") or meta.get("section") or "chunk")
             text = (node.get_content() if node is not None else "") or ""
             pre_note = str(meta.get("precomputed_note") or "").strip()
@@ -92,6 +95,7 @@ class LlamaPipelineRunner:
                 {
                     "chunk_id": str(getattr(node, "node_id", f"chunk_{i}")),
                     "document_id": doc_id,
+                    "document_title": doc_title,
                     "score": float(getattr(n, "score", 0.0) or 0.0),
                     "text": text,
                 }
@@ -157,6 +161,7 @@ def make_llama_pipeline_factory(index):
             enable_answer_generation=bool(params.get("enable_answer_generation", True)),
             skip_self_verification=bool(params.get("skip_self_verification", False)),
             answer_model=params.get("answer_model"),
+            use_precomputed_notes=bool(params.get("use_precomputed_notes", False)),
         )
         return LlamaPipelineRunner(index=index, cfg=cfg)
 

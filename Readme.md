@@ -11,7 +11,7 @@ It supports:
 - query translation (multi-query)
 - query-translation cache + heuristic fallback on rate-limit
 - neighbor expansion (±2 chunks around hits)
-- precomputed chunk notes for faster query-time CoN
+- fresh per-query evidence-note extraction by default (optional precomputed-note mode)
 - Chain-of-Note answer generation
 - self-verification and answer revision
 - evaluation and experiment benchmarking
@@ -56,6 +56,7 @@ Pipeline stages:
 - [run_evaluation.py](run_evaluation.py)
 	- Runs benchmark experiments over [queries.json](queries.json)
 	- Writes reports to `evaluation_results/`
+	- Supports retrieval-only mode and optional precomputed-note mode
 
 - [build_chunk_index.py](build_chunk_index.py)
 	- Pre-builds chunk index + embeddings once for faster subsequent runs
@@ -83,14 +84,16 @@ Pipeline stages:
 	- RRF fusion
 	- Neighbor expansion around each hit
 	- Translated retrieval wrapper
+	- Defensive filtering for malformed scores and BM25 fallback behavior
 
 - [query_translator.py](query_translator.py)
-	- Uses GitHub Models (OpenAI-compatible API) to produce alternate retrieval queries
+	- Uses OpenRouter (OpenAI-compatible API) to produce alternate retrieval queries
 	- Adds local cache and heuristic fallback when API rate limit is hit
 
 - [chain_of_note.py](chain_of_note.py)
 	- 4 stages: evidence extraction, reasoning, answer generation, verification
 	- Produces structured output and optionally revised final answer
+	- Includes safety fallback when precomputed notes are weak/noisy
 
 - [prompts.py](prompts.py)
 	- All prompt templates for Chain-of-Note stages
@@ -154,14 +157,14 @@ cp .env.example .env
 
 Then set values in `.env`.
 
-Required for query translation / Chain-of-Note with GitHub Models:
+Required for query translation / Chain-of-Note with OpenRouter:
 
-- `GITHUB_MODELS_API_KEY`
+- `OPENROUTER_API_KEY`
 
 Optional:
 
-- `GITHUB_MODELS_ENDPOINT` (default is already set in code)
-- `GITHUB_MODELS_MODEL`
+- `OPENROUTER_BASE_URL` (default is already set in code)
+- `OPENROUTER_MODEL`
 - `QUERY_TRANSLATOR_MODEL`
 - `CHAIN_OF_NOTE_MODEL`
 
@@ -233,6 +236,8 @@ Output includes:
 python run_evaluation.py
 ```
 
+By default, this runs answer generation with fresh notes per query.
+
 With explicit strategy/model:
 
 ```bash
@@ -253,12 +258,23 @@ Or keep answer generation but skip verification:
 python run_evaluation.py --reuse-index --skip-self-verification
 ```
 
+Optional: force precomputed notes during evaluation answer generation
+
+```bash
+python run_evaluation.py --use-precomputed-notes
+```
+
 Outputs in `evaluation_results/`:
 
 - `summary.json`
 - `metrics_table.md`
 - `comparison_summary.md`
 - one `result.json` per experiment
+
+Generated answers and notes are stored in each experiment file under:
+
+- `per_query[].pipeline_output.answer`
+- `per_query[].pipeline_output.evidence_notes`
 
 ### E) Use the web interface (all-in-one)
 
@@ -304,6 +320,9 @@ Yes, the final pipeline now includes your requested strategy:
 - self-verification
 - final revised grounded answer
 
+Note: when using `--reuse-index`, runtime hierarchy is not reconstructed,
+so neighbor expansion is effectively disabled for that run.
+
 ---
 
 ## 8) Configuration knobs (practical tuning)
@@ -323,6 +342,7 @@ Most runtime knobs are controlled in [run_llama_pipeline.py](run_llama_pipeline.
 - `answer_model`
 - `reuse_index` (CLI flag in runners)
 - `disable_answer_generation` (evaluation CLI)
+- `use_precomputed_notes` (evaluation CLI; default is False = fresh notes)
 
 ### Extra utility
 
@@ -339,7 +359,7 @@ python build_chunk_index.py --chunking-strategy parent_child --embedding-model m
 ### No final answer generated
 
 - Check `.env` API key and endpoint values
-- Ensure internet access to GitHub Models endpoint
+- Ensure internet access to OpenRouter endpoint
 - Try `enable_answer_generation=False` to isolate retrieval behavior
 
 ### Rate limit errors (429)
@@ -348,6 +368,17 @@ python build_chunk_index.py --chunking-strategy parent_child --embedding-model m
 - Use evaluation retrieval-only mode: `--disable-answer-generation`
 - Or reduce LLM calls with `--skip-self-verification`
 - Query translation now uses local cache + heuristic fallback when provider limits are hit
+
+### Retrieval metrics look zero despite relevant chunks
+
+- Evaluation now maps retrieved chunk data to expected labels (title/content-aware)
+- If values still look low, check expected `documents` labels in [queries.json](queries.json)
+
+### Chroma NotFoundError: collection does not exist
+
+- The index manager now retries with handle refresh on stale collection handles
+- If this appears in Streamlit after code updates, restart the app once
+- If needed, rebuild index from UI or run `python build_chunk_index.py`
 
 ### Duplicate ID errors in vector store
 

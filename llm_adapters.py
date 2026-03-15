@@ -62,17 +62,16 @@ def make_openai_adapter(
     resolved_model = (
         model
         or os.getenv("CHAIN_OF_NOTE_MODEL")
-        or os.getenv("GITHUB_MODELS_MODEL")
-        or "gpt-4o-mini"
+        or os.getenv("OPENROUTER_MODEL")
+        or "openai/gpt-4o-mini"
     )
 
     resolved_api_key = (
         api_key
-        or os.getenv("GITHUB_MODELS_API_KEY")
-        or os.getenv("GITHUB_TOKEN")
+        or os.getenv("OPENROUTER_API_KEY")
         or os.getenv("OPENAI_API_KEY")
     )
-    resolved_base_url = base_url or os.getenv("GITHUB_MODELS_ENDPOINT")
+    resolved_base_url = base_url or os.getenv("OPENROUTER_BASE_URL")
 
     if resolved_api_key and resolved_base_url:
         client = OpenAI(api_key=resolved_api_key, base_url=resolved_base_url)

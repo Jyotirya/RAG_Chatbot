@@ -12,8 +12,10 @@ Supported embedding presets:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 import re
+import time
 from typing import Dict, List, Tuple
 
 import chromadb
@@ -23,6 +25,9 @@ from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import BaseNode
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -67,7 +72,7 @@ class LlamaVectorIndexManager:
         chunking: ChunkingConfig | None = None,
         flat_chunking: FlatChunkingConfig | None = None,
     ) -> None:
-        self.persist_dir = Path(persist_dir)
+        self.persist_dir = Path(persist_dir).resolve()
         self.persist_dir.mkdir(parents=True, exist_ok=True)
         self.collection_name = collection_name
         self.chunking_strategy = (chunking_strategy or "parent_child").strip().lower()
@@ -82,10 +87,36 @@ class LlamaVectorIndexManager:
         self.embed_model = HuggingFaceEmbedding(model_name=self.embed_model_name)
         Settings.embed_model = self.embed_model
 
-        self.chroma_client = chromadb.PersistentClient(path=str(self.persist_dir))
+        # Chroma can occasionally throw KeyError in shared client registry
+        # under rapid reruns (e.g., Streamlit). Retry once.
+        self.chroma_client = None
+        last_error: Exception | None = None
+        for attempt in range(2):
+            try:
+                self.chroma_client = chromadb.PersistentClient(path=str(self.persist_dir))
+                break
+            except KeyError as e:
+                last_error = e
+                logger.warning("PersistentClient init KeyError on attempt %s: %s", attempt + 1, e)
+                time.sleep(0.15)
+
+        if self.chroma_client is None:
+            raise RuntimeError(f"Failed to initialize Chroma PersistentClient: {last_error}")
+
         self.chroma_collection = self.chroma_client.get_or_create_collection(collection_name)
         self.vector_store = ChromaVectorStore(chroma_collection=self.chroma_collection)
         self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
+
+    def _refresh_handles(self) -> None:
+        """Rebind collection/vector-store handles (for stale Streamlit sessions)."""
+        self.chroma_collection = self.chroma_client.get_or_create_collection(self.collection_name)
+        self.vector_store = ChromaVectorStore(chroma_collection=self.chroma_collection)
+        self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
+
+    def _reconnect_client_and_refresh(self) -> None:
+        """Recreate Chroma client and rebind handles after NotFound-like errors."""
+        self.chroma_client = chromadb.PersistentClient(path=str(self.persist_dir))
+        self._refresh_handles()
 
     def _reset_collection(self) -> None:
         """Recreate collection to avoid duplicate-ID insertion during full rebuilds."""
@@ -94,10 +125,7 @@ class LlamaVectorIndexManager:
         except Exception:
             # Collection may not exist yet; safe to ignore.
             pass
-
-        self.chroma_collection = self.chroma_client.get_or_create_collection(self.collection_name)
-        self.vector_store = ChromaVectorStore(chroma_collection=self.chroma_collection)
-        self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
+        self._refresh_handles()
 
     @staticmethod
     def _resolve_doc_id(doc: Document, fallback_index: int) -> str:
@@ -141,6 +169,9 @@ class LlamaVectorIndexManager:
 
         for doc_idx, doc in enumerate(documents):
             doc_id = self._resolve_doc_id(doc, doc_idx)
+            doc_meta = getattr(doc, "metadata", {}) or {}
+            doc_title = str(doc_meta.get("title") or "")
+            doc_source = str(doc_meta.get("source") or "")
             parent_nodes = parent_splitter.get_nodes_from_documents([doc])
 
             for p_idx, parent_node in enumerate(parent_nodes):
@@ -151,6 +182,8 @@ class LlamaVectorIndexManager:
                     text=parent_text,
                     metadata={
                         "document_id": doc_id,
+                        "title": doc_title,
+                        "source": doc_source,
                         "section_title": f"parent_{p_idx}",
                         "parent_id": parent_id,
                     },
@@ -167,6 +200,8 @@ class LlamaVectorIndexManager:
                     md.update(
                         {
                             "document_id": doc_id,
+                            "title": str(md.get("title") or doc_title),
+                            "source": str(md.get("source") or doc_source),
                             "section_title": f"parent_{p_idx}",
                             "parent_id": parent_id,
                             "child_index": c_idx,
@@ -201,6 +236,9 @@ class LlamaVectorIndexManager:
         flat_nodes: List[BaseNode] = []
         for doc_idx, doc in enumerate(documents):
             doc_id = self._resolve_doc_id(doc, doc_idx)
+            doc_meta = getattr(doc, "metadata", {}) or {}
+            doc_title = str(doc_meta.get("title") or "")
+            doc_source = str(doc_meta.get("source") or "")
             nodes = splitter.get_nodes_from_documents([doc])
 
             for c_idx, node in enumerate(nodes):
@@ -212,6 +250,8 @@ class LlamaVectorIndexManager:
                 md.update(
                     {
                         "document_id": doc_id,
+                        "title": str(md.get("title") or doc_title),
+                        "source": str(md.get("source") or doc_source),
                         "section_title": f"chunk_{c_idx}",
                         "precomputed_note": self._precompute_note(node_text),
                     }
@@ -223,34 +263,70 @@ class LlamaVectorIndexManager:
 
     def build_index(self, documents):
         self._reset_collection()
-        if self.chunking_strategy == "parent_child":
-            child_nodes, hierarchy_meta = self._build_parent_child_nodes(documents)
-            index = VectorStoreIndex(
-                nodes=child_nodes,
-                storage_context=self.storage_context,
-                embed_model=self.embed_model,
-            )
-            # Attach retrieval metadata for neighbor expansion (runtime use).
-            setattr(index, "_rag_hierarchy", hierarchy_meta)
-        else:
-            flat_nodes = self._build_flat_nodes(documents)
-            index = VectorStoreIndex(
-                nodes=flat_nodes,
-                storage_context=self.storage_context,
-                embed_model=self.embed_model,
-            )
-            # No hierarchy for flat chunks.
-            setattr(index, "_rag_hierarchy", {})
+        try:
+            if self.chunking_strategy == "parent_child":
+                child_nodes, hierarchy_meta = self._build_parent_child_nodes(documents)
+                index = VectorStoreIndex(
+                    nodes=child_nodes,
+                    storage_context=self.storage_context,
+                    embed_model=self.embed_model,
+                )
+                # Attach retrieval metadata for neighbor expansion (runtime use).
+                setattr(index, "_rag_hierarchy", hierarchy_meta)
+            else:
+                flat_nodes = self._build_flat_nodes(documents)
+                index = VectorStoreIndex(
+                    nodes=flat_nodes,
+                    storage_context=self.storage_context,
+                    embed_model=self.embed_model,
+                )
+                # No hierarchy for flat chunks.
+                setattr(index, "_rag_hierarchy", {})
+        except Exception as e:
+            msg = str(e).lower()
+            if "collection" in msg and "does not exist" in msg:
+                logger.warning("Chroma collection handle stale during build; reconnecting and retrying once.")
+                self._reconnect_client_and_refresh()
+                if self.chunking_strategy == "parent_child":
+                    child_nodes, hierarchy_meta = self._build_parent_child_nodes(documents)
+                    index = VectorStoreIndex(
+                        nodes=child_nodes,
+                        storage_context=self.storage_context,
+                        embed_model=self.embed_model,
+                    )
+                    setattr(index, "_rag_hierarchy", hierarchy_meta)
+                else:
+                    flat_nodes = self._build_flat_nodes(documents)
+                    index = VectorStoreIndex(
+                        nodes=flat_nodes,
+                        storage_context=self.storage_context,
+                        embed_model=self.embed_model,
+                    )
+                    setattr(index, "_rag_hierarchy", {})
+            else:
+                raise
 
         setattr(index, "_rag_chunking_strategy", self.chunking_strategy)
         setattr(index, "_rag_embedding_model", self.embed_model_name)
         return index
 
     def load_index(self):
-        index = VectorStoreIndex.from_vector_store(
-            vector_store=self.vector_store,
-            embed_model=self.embed_model,
-        )
+        try:
+            index = VectorStoreIndex.from_vector_store(
+                vector_store=self.vector_store,
+                embed_model=self.embed_model,
+            )
+        except Exception as e:
+            msg = str(e).lower()
+            if "collection" in msg and "does not exist" in msg:
+                logger.warning("Chroma collection handle stale during load; reconnecting and retrying once.")
+                self._reconnect_client_and_refresh()
+                index = VectorStoreIndex.from_vector_store(
+                    vector_store=self.vector_store,
+                    embed_model=self.embed_model,
+                )
+            else:
+                raise
         # Hierarchy metadata is not reconstructed on load; retrieval falls back
         # to standard hybrid retrieval without neighbor expansion.
         setattr(index, "_rag_hierarchy", {})
@@ -260,7 +336,14 @@ class LlamaVectorIndexManager:
         """Return True if the configured Chroma collection already has vectors."""
         try:
             return int(self.chroma_collection.count()) > 0
-        except Exception:
+        except Exception as e:
+            msg = str(e).lower()
+            if "collection" in msg and "does not exist" in msg:
+                try:
+                    self._reconnect_client_and_refresh()
+                    return int(self.chroma_collection.count()) > 0
+                except Exception:
+                    return False
             return False
 
     @staticmethod

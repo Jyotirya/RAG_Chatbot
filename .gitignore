@@ -27,3 +27,4 @@ chunk_index_sample.json
 .DS_Store
 .vscode/
 .idea/
+.cache
